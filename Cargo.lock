@@ -601,7 +601,6 @@ dependencies = [
 name = "rust-playground-compiler"
 version = "0.1.0"
 dependencies = [
- "async-lock",
  "flate2",
  "futures-util",
  "js-sys",

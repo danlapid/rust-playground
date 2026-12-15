@@ -20,4 +20,3 @@ serde_bytes.workspace = true
 serde-wasm-bindgen.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
-async-lock.workspace = true

@@ -36,9 +36,18 @@ const host = {
   mountRemote,
 };
 
+// Serialize rustc runs at the JS Promise layer so workerd's per-request IoContext
+// tracks queued requests across isolates rather than canceling a Wasm-parked lock as hung.
+let running = Promise.resolve();
+function exclusive(run) {
+  const result = running.then(run, run);
+  running = result.catch(() => {});
+  return result;
+}
+
 export class Compiler extends WorkerEntrypoint {
   rustc(request) {
-    return DefaultEntrypoint.prototype.compiler_rustc(request, this.env, host);
+    return exclusive(() => DefaultEntrypoint.prototype.compiler_rustc(request, this.env, host));
   }
 
   procMacroCount(module) {
@@ -46,7 +55,7 @@ export class Compiler extends WorkerEntrypoint {
   }
 
   compile(request) {
-    return DefaultEntrypoint.prototype.compiler_compile(request, this.env, host);
+    return exclusive(() => DefaultEntrypoint.prototype.compiler_compile(request, this.env, host));
   }
 }
 

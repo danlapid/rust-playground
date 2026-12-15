@@ -7,7 +7,6 @@ use std::panic::AssertUnwindSafe;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use async_lock::Mutex;
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
@@ -108,9 +107,7 @@ extern "C" {
     fn buffer(this: &WasmMemory) -> js_sys::ArrayBuffer;
 }
 
-/// Exclusive single-flight lock for rustc runs, plus reusable WebAssembly.Memory.
-static RUSTC_LOCK: Mutex<()> = Mutex::new(());
-
+// Reusable WebAssembly.Memory for rustc (serialized by `exclusive()` in `src/index.mjs`).
 thread_local! {
     static RUSTC_MEMORY: RefCell<Option<WasmMemory>> = const { RefCell::new(None) };
 }
@@ -258,8 +255,6 @@ async fn run_rustc_impl(
     env: JsValue,
     host: JsValue,
 ) -> std::result::Result<JsValue, JsValue> {
-    let _guard = RUSTC_LOCK.lock().await;
-
     let create_rustc: Function = Reflect::get(&host, &JsValue::from_str("createRustc"))?.dyn_into()?;
     let rustc_wasm = Reflect::get(&host, &JsValue::from_str("rustcWasm"))?;
     let read_file_sync: Function = Reflect::get(&host, &JsValue::from_str("readFileSync"))?.dyn_into()?;
