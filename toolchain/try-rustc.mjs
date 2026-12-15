@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cachedPages, mountSysroot, pagesFromFiles } from '../workers/compiler/src/sysroot.ts';
+import { cachedPages, mountSysroot, pagesFromFiles } from './sysroot.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const GENERATED = path.join(ROOT, 'workers/compiler/src/generated');

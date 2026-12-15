@@ -1,15 +1,17 @@
-import { env } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { describe, expect, inject, it } from 'vitest';
-import { type RunOptions, runProgram } from '../src/runner';
 
 const objects = inject('fixtureObjects');
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+type RunResult = { output: { stream: 'stdout' | 'stderr'; text: string }[]; exitCode: number | null };
+
 /** Links objects in the linker Worker, then runs the program. */
-async function linkAndRun(objects: Uint8Array[], options: RunOptions = {}) {
-  const linked = await env.LINKER.link({ objects });
-  if (!linked.ok || !linked.wasm) return { stage: 'link' as const, diagnostics: linked.diagnostics };
-  return { stage: 'run' as const, diagnostics: linked.diagnostics, run: await runProgram(env, linked.wasm, options) };
+async function linkAndRun(objects: Uint8Array[], options: { args?: string[]; stdin?: string } = {}) {
+  const linked = await (env.LINKER as any).link({ objects });
+  if (!linked.ok || !linked.wasm) return { stage: 'link' as const, diagnostics: linked.diagnostics as string };
+  const run = (await (exports.default as any).runProgram(linked.wasm, options)) as RunResult;
+  return { stage: 'run' as const, diagnostics: linked.diagnostics as string, run };
 }
 const stdout = (r: Awaited<ReturnType<typeof linkAndRun>>) =>
   r.run?.output.filter((o) => o.stream === 'stdout').map((o) => o.text);

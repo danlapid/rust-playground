@@ -1,6 +1,23 @@
-import { env } from 'cloudflare:workers';
+import { exports } from 'cloudflare:workers';
 import { describe, expect, inject, it } from 'vitest';
-import { compileAndRun, type PlaygroundResult } from '../src/pipeline';
+
+interface PlaygroundResult {
+  stage: 'deps' | 'compile' | 'link' | 'run';
+  deps?: { ok: boolean; diagnostics: string; ms: number; units: { id: string; cached: boolean }[] };
+  compile: { ok: boolean; diagnostics: string; ms: number; cached?: boolean; memory?: number };
+  link?: { ok: boolean; diagnostics: string; ms: number; cached?: boolean };
+  run?: { output: { stream: 'stdout' | 'stderr'; text: string }[]; exitCode: number | null; ms: number };
+}
+
+async function compileAndRun(body: Record<string, unknown>): Promise<PlaygroundResult> {
+  const res = await exports.default.fetch('http://x/api/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+  return (await res.json()) as PlaygroundResult;
+}
 
 const stdout = (r: PlaygroundResult) => r.run?.output.filter((o) => o.stream === 'stdout').map((o) => o.text);
 const diagnostics = (r: PlaygroundResult) => [r.deps?.diagnostics, r.compile.diagnostics].filter(Boolean).join('\n');
@@ -35,18 +52,18 @@ fn main() {
 // Fetches from crates.io, and compiles crates with rustc in a Worker.
 describe.skipIf(!inject('hasCompiler'))('crates', () => {
   it('builds dependencies from crates.io, then reuses them', async () => {
-    const r = await compileAndRun(env, { code: ITERTOOLS });
+    const r = await compileAndRun({ code: ITERTOOLS });
     expect(diagnostics(r)).not.toMatch(/error/);
     expect(stdout(r)).toEqual(['1,7,2,8,3,9']);
     expect(r.deps?.units.some((u) => u.id.startsWith('itertools@0.14.'))).toBe(true);
 
-    const again = await compileAndRun(env, { code: ITERTOOLS });
+    const again = await compileAndRun({ code: ITERTOOLS });
     expect(stdout(again)).toEqual(['1,7,2,8,3,9']);
     expect(again.deps?.units.every((u) => u.cached)).toBe(true);
   });
 
   it('runs build scripts and proc macros', async () => {
-    const r = await compileAndRun(env, { code: SERDE });
+    const r = await compileAndRun({ code: SERDE });
     expect(diagnostics(r)).not.toMatch(/error/);
     expect(stdout(r)).toEqual(['Point { x: 1, y: Some("two") }', '{"x":3,"y":null}']);
   });
@@ -54,7 +71,7 @@ describe.skipIf(!inject('hasCompiler'))('crates', () => {
   it('runs build scripts that run rustc', async () => {
     // zerocopy's build script (rand -> rand_chacha -> ppv-lite86 -> zerocopy) needs
     // `rustc --version`; anyhow's compiles probes.
-    const r = await compileAndRun(env, {
+    const r = await compileAndRun({
       code: `---
 [dependencies]
 rand = "0.9"
@@ -75,7 +92,7 @@ fn main() -> anyhow::Result<()> {
   });
 
   it('reports unknown crates', async () => {
-    const r = await compileAndRun(env, { code: '---\n[dependencies]\nno-such-crate-rp-test = "1"\n---\nfn main() {}\n' });
+    const r = await compileAndRun({ code: '---\n[dependencies]\nno-such-crate-rp-test = "1"\n---\nfn main() {}\n' });
     expect(r.stage).toBe('deps');
     expect(r.deps?.diagnostics).toMatch(/no-such-crate-rp-test/);
   });
