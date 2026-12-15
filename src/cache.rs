@@ -208,10 +208,12 @@ fn is_cache_hit(res: &Response) -> bool {
 }
 
 /// Races `from_cache` against a 50 ms timer; if the cache hasn't answered quickly (or failed),
-/// starts `local` and returns whichever succeeds first. If both fail, returns `local`'s error.
-async fn hedged<T, FC, FL, FutL>(from_cache: FC, local: FL) -> Result<T, String>
+/// starts `local` and returns whichever succeeds first. When `local` wins, `from_cache` is
+/// kept alive via `ctx.wait_until` so Workers Cache finishes filling for the next request.
+async fn hedged<T, FC, FL, FutL>(ctx: &Context, from_cache: FC, local: FL) -> Result<T, String>
 where
-    FC: Future<Output = Result<T, String>>,
+    T: 'static,
+    FC: Future<Output = Result<T, String>> + 'static,
     FL: FnOnce() -> FutL,
     FutL: Future<Output = Result<T, String>>,
 {
@@ -232,7 +234,12 @@ where
     match select(remaining_cache, local_fut).await {
         Either::Left((Ok(v), _)) => Ok(v),
         Either::Left((Err(_), remaining_local)) => remaining_local.await,
-        Either::Right((Ok(v), _)) => Ok(v),
+        Either::Right((Ok(v), remaining_cache)) => {
+            ctx.wait_until(async move {
+                let _ = remaining_cache.await;
+            });
+            Ok(v)
+        }
         Either::Right((Err(local_err), remaining_cache)) => match remaining_cache.await {
             Ok(v) => Ok(v),
             Err(_) => Err(local_err),
@@ -251,12 +258,13 @@ fn lookup_outcome<T>(value: &Option<T>, hit: bool) -> Outcome {
 }
 
 async fn stored<T>(
+    ctx: &Context,
     bucket: &Rc<Bucket>,
     route: &str,
     key: &str,
 ) -> Result<(Option<T>, Outcome), String>
 where
-    T: for<'de> Deserialize<'de>,
+    T: for<'de> Deserialize<'de> + 'static,
 {
     let route_owned = route.to_string();
     let key_owned = key.to_string();
@@ -278,7 +286,7 @@ where
     let r2_prefix = stored_prefix(route).ok_or_else(|| format!("unknown stored route {route}"))?;
     let r2_key = format!("{r2_prefix}/{key}");
     let r2 = R2Cache::new(bucket.clone());
-    let (value, hit) = hedged(from_cache, || async move {
+    let (value, hit) = hedged(ctx, from_cache, || async move {
         let bytes = r2.get(&r2_key).await?;
         match bytes {
             Some(b) => Ok((Some(unpack::<T>(&b)?), false)),
@@ -294,13 +302,20 @@ fn store<T: Serialize>(ctx: &Context, bucket: &Rc<Bucket>, route: &str, key: &st
     if let (Some(prefix), Ok(packed)) = (stored_prefix(route), pack(value)) {
         let r2 = R2Cache::new(bucket.clone());
         let r2_key = format!("{prefix}/{key}");
+        let cache_path = format!("/{route}/{key}");
         ctx.wait_until(async move {
-            let _ = r2.put(&r2_key, &packed).await;
+            if r2.put(&r2_key, &packed).await.is_ok() {
+                // Warm Workers Cache from R2 in the background so the next request hits edge cache.
+                if let Ok(mut res) = cached_get(&cache_path).await {
+                    let _ = res.bytes().await;
+                }
+            }
         });
     }
 }
 
 async fn cached_unit(
+    ctx: Rc<Context>,
     r2: Rc<dyn BlobCache>,
     hash: String,
 ) -> Result<(Option<CachedUnit>, Outcome), String> {
@@ -319,7 +334,7 @@ async fn cached_unit(
         let bytes = res.bytes().await.map_err(|e| e.to_string())?;
         Ok((Some(unpack::<CachedUnit>(&bytes)?), hit))
     };
-    let (unit, hit) = hedged(from_cache, || async move {
+    let (unit, hit) = hedged(&ctx, from_cache, || async move {
         Ok((read_unit(r2.as_ref(), &hash).await?, false))
     })
     .await?;
@@ -328,6 +343,7 @@ async fn cached_unit(
 }
 
 pub async fn cached_resolve(
+    ctx: &Context,
     bucket: &Rc<Bucket>,
     deps: &[DepSpec],
 ) -> Result<(Resolution, Outcome), String> {
@@ -357,7 +373,7 @@ pub async fn cached_resolve(
 
     let bucket_local = bucket.clone();
     let deps_local = deps.to_vec();
-    let (resolution, hit) = hedged(from_cache, || async move {
+    let (resolution, hit) = hedged(ctx, from_cache, || async move {
         let reg = CratesIo::new(Some(R2Cache::new(bucket_local)));
         Ok((resolve(&reg, &deps_local).await?, false))
     })
@@ -367,13 +383,14 @@ pub async fn cached_resolve(
 }
 
 pub async fn cached_build<T>(
+    ctx: &Context,
     bucket: &Rc<Bucket>,
     key: &str,
 ) -> Result<(Option<T>, Outcome), String>
 where
-    T: for<'de> Deserialize<'de>,
+    T: for<'de> Deserialize<'de> + 'static,
 {
-    stored(bucket, "build", key).await
+    stored(ctx, bucket, "build", key).await
 }
 
 pub fn store_build<T: Serialize>(ctx: &Context, bucket: &Rc<Bucket>, key: &str, build: &T) {
@@ -382,7 +399,7 @@ pub fn store_build<T: Serialize>(ctx: &Context, bucket: &Rc<Bucket>, key: &str, 
 
 pub async fn cached_deps(
     env: &Env,
-    ctx: &Context,
+    ctx: &Rc<Context>,
     bucket: &Rc<Bucket>,
     resolution: Resolution,
     opt_level: &str,
@@ -394,7 +411,7 @@ pub async fn cached_deps(
 
     let key = deps_key(&resolution, opt_level);
     let t0 = now_ms();
-    let (found, outcome) = stored::<DepsResult>(bucket, "deps", &key).await?;
+    let (found, outcome) = stored::<DepsResult>(ctx, bucket, "deps", &key).await?;
     (emit)(RunEvent::Cache {
         what: CacheWhat::Deps,
         id: None,
@@ -429,9 +446,11 @@ pub async fn cached_deps(
 
     let r2: Rc<dyn BlobCache> = R2Cache::new(bucket.clone());
     let r2_for_read = r2.clone();
+    let ctx_for_read = ctx.clone();
     let read_unit_fn = Rc::new(move |hash: String| {
         let r2 = r2_for_read.clone();
-        cached_unit(r2, hash).boxed_local()
+        let ctx = ctx_for_read.clone();
+        cached_unit(ctx, r2, hash).boxed_local()
     });
     let registry = Rc::new(CratesIo::new(Some(r2.clone())));
     let result = build_dependencies(
