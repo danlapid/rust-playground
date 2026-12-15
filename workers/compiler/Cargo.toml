@@ -1,0 +1,22 @@
+[package]
+name = "rust-playground-compiler"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rust-playground-compiler"
+path = "src/main.rs"
+
+[dependencies]
+worker.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["Response"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_bytes.workspace = true
+serde-wasm-bindgen.workspace = true
+flate2.workspace = true
+futures-util.workspace = true

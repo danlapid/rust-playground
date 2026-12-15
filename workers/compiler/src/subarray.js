@@ -5,7 +5,7 @@
 // length". The same view, made with the constructor, doesn't: that's what this falls back
 // to. Imported first, so it's in place before emscripten's code runs.
 
-const relative = (index: number | undefined, length: number, otherwise: number) => {
+const relative = (index, length, otherwise) => {
   if (index === undefined) return otherwise;
   const i = Math.trunc(Number(index)) || 0;
   return i < 0 ? Math.max(length + i, 0) : Math.min(i, length);
@@ -15,11 +15,11 @@ for (const T of [
   Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
   Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array,
 ]) {
-  const { subarray } = T.prototype as { subarray(begin?: number, end?: number): ArrayBufferView };
+  const { subarray } = T.prototype;
   Object.defineProperty(T.prototype, 'subarray', {
     configurable: true,
     writable: true,
-    value: function (this: InstanceType<typeof T>, begin?: number, end?: number) {
+    value: function (begin, end) {
       try {
         return subarray.call(this, begin, end);
       } catch (e) {
@@ -31,5 +31,3 @@ for (const T of [
     },
   });
 }
-
-export {};

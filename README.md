@@ -146,7 +146,7 @@ curl https://rust-playground.runtime-playground.workers.dev/api/run \
 `POST /api/run` takes `code`, and optionally `edition` (default `"2024"`), `optLevel`
 (`"0"` to `"3"`, `"s"` or `"z"`; default `"0"`), `check` (stop after type checking),
 `stdin` and `args`. It returns each stage's diagnostics and timings, and the program's
-output and exit code (`PlaygroundResult` in `src/pipeline.ts`). With `Accept:
+output and exit code (`PlaygroundResult` in `src/pipeline.rs`). With `Accept:
 application/x-ndjson`, it streams progress events first, one JSON object per line, and
 the result last.
 
@@ -176,7 +176,7 @@ the result last.
 
 You need Node 22 or later, pnpm, [emsdk](https://emscripten.org/docs/getting_started/downloads.html)
 (in `~/emsdk`, or set `EMSDK`), rustup with Rust 1.98.1 and its
-`wasm32-unknown-emscripten` target, cmake, and ninja. The toolchain takes a few hours to
+`wasm32-unknown-emscripten` target, `worker-build` 0.9+, cmake, and ninja. The toolchain takes a few hours to
 build, most of it LLVM and rustc.
 
 ```sh
@@ -195,7 +195,7 @@ pnpm run deploy     # all three Workers, and the R2 bucket if it's missing
 pnpm warm-cache     # prebuild the examples' dependencies into the deployed cache
 ```
 
-After changing rustc or std, bump `RUSTC_ID` in `src/cargo/build.ts`, so that nothing
+After changing rustc or std, bump `RUSTC_ID` in `src/cargo/build.rs`, so that nothing
 built by the old one is reused.
 
 ## License

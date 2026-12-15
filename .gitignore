@@ -2,6 +2,9 @@
 dist/
 node_modules/
 .wrangler/
+target/
+build/
+workers/*/build/
 workers/*/src/generated/
 workers/compiler/assets/
 # Written by scripts/wrangler-dev.mjs while a script runs.
