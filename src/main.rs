@@ -83,6 +83,7 @@ async fn route(req: &mut Request, env: Env, ctx: Context) -> Result<Response> {
         let body: PlaygroundRequest = serde_json::from_value(raw_json)
             .map_err(|e| Error::RustError(format!("invalid request: {e}")))?;
 
+        let ctx = Rc::new(ctx);
         let accept = req.headers().get("accept")?.unwrap_or_default();
         if !accept.contains("application/x-ndjson") {
             let result = compile_and_run(&env, &ctx, body, ignore_emit())
