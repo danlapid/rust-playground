@@ -245,7 +245,7 @@ where
 
 pub async fn compile_and_run(
     env: &Env,
-    ctx: &Context,
+    ctx: &Rc<Context>,
     request: PlaygroundRequest,
     emit: Emit,
 ) -> Result<PlaygroundResult, String> {
@@ -293,7 +293,7 @@ pub async fn compile_and_run(
                 |r: &Result<_, String>| r.is_ok(),
                 || async {
                     let t0 = now_ms();
-                    match cached_resolve(&bucket, &manifest_deps).await {
+                    match cached_resolve(ctx, &bucket, &manifest_deps).await {
                         Ok((resolution, outcome)) => {
                             (emit)(RunEvent::Cache {
                                 what: CacheWhat::Resolve,
@@ -397,7 +397,7 @@ pub async fn compile_and_run(
     let key = sha256_str(&key_json);
 
     t = now_ms();
-    let (found, outcome) = cached_build::<Build>(&bucket, &key).await?;
+    let (found, outcome) = cached_build::<Build>(ctx, &bucket, &key).await?;
     let lookup = now_ms() - t;
     (emit)(RunEvent::Cache {
         what: CacheWhat::Build,
