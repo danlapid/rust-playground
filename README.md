@@ -169,7 +169,7 @@ the result last.
 | `workers/compiler/` | rustc, and the sandboxes that run proc macros |
 | `workers/linker/` | wasm-ld |
 | `toolchain/` | building rustc, lld, std and the runtime, and the patches to them |
-| `scripts/` | deploying, prebuilding the examples' crates, recording the page's replay |
+| `scripts/` | deploying and prebuilding the examples' crates |
 | `test/` | tests, run in workerd |
 
 ## Building and deploying

@@ -84,8 +84,8 @@ export const timeline = (() => {
   return { draw, reset() { shape = null; } };
 })();
 
-/** A sentence or two about a finished run; `recorded` describes a recording. */
-export function summarize(run, recorded) {
+/** A sentence or two about a finished run. */
+export function summarize(run) {
   const r = run.result;
   const units = run.units();
   const built = units.filter((u) => u.cached === false);
@@ -104,6 +104,5 @@ export function summarize(run, recorded) {
   if (r?.link && !r.link.cached) parts.push(`it linked in ${ms(r.link.ms)}`);
   if (r?.run) parts.push(`it ran in <b>${ms(r.run.ms)}</b>`);
   const sentence = parts.join(', then ');
-  if (run.recorded) return `${recorded}, recorded in wrangler dev with nothing cached: ${sentence}. In wrangler dev every Worker shares one machine, so it’s slower than deployed; and deployed, a few of these crates need more memory than a Worker gives rustc, so they’re built ahead of time.`;
   return `${sentence.replace(/^((?:<[^>]+>)*)(\w)/, (_, tags, c) => tags + c.toUpperCase())}.${run.total ? ` The round trip from the browser took ${ms(run.total)}.` : ''}`;
 }

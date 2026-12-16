@@ -1,8 +1,8 @@
 // The playground page: runs the code in the editor through /api/run, and shows the run as it
-// streams back, on the panel and the timeline. Until the first Run, it replays a recorded one.
+// streams back, on the panel and the timeline.
 import { createEditor, savedCode } from './editor.js';
 import { parseProblems } from './diagnostics.js';
-import { $, el, hasDeps, ms, plural, reduceMotion } from './dom.js';
+import { $, el, hasDeps, ms, plural } from './dom.js';
 import { panel, showEvent } from './panel.js';
 import { Run } from './run.js';
 import { summarize, timeline } from './timeline.js';
@@ -39,12 +39,12 @@ function follow(run) {
   panel.reset();
   timeline.reset();
   $('clock').classList.add('on');
-  $('panel-state').textContent = run.recorded ? `Replaying ${recording.label}` : run.check ? 'Checking' : 'Running';
+  $('panel-state').textContent = run.check ? 'Checking' : 'Running';
   panel.lamp('browser', 'amber');
   panel.train('browser', 'playground', 'amber');
   panel.start('playground', 'run', 'run');
-  $('timeline-title').textContent = run.recorded ? `${capitalize(recording.label)}, from nothing` : 'The latest run, to scale';
-  $('timeline-summary').textContent = run.recorded ? `Replaying ${recording.label} of the ${recording.example}, with nothing cached.` : 'Happening now.';
+  $('timeline-title').textContent = 'The latest run, to scale';
+  $('timeline-summary').textContent = 'Happening now.';
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(tick);
 }
@@ -62,50 +62,12 @@ function finished(run) {
   panel.settle('browser');
   const r = run.result;
   const ok = r && (!r.deps || r.deps.ok) && r.compile.ok && (!r.link || r.link.ok);
-  const state = run.error ? 'Didn’t finish' : !ok ? (r.stage === 'deps' ? 'A dependency didn’t build' : 'Didn’t compile') : run.recorded ? 'Replayed' : `Done in ${ms(run.total ?? run.now())}`;
+  const state = run.error ? 'Didn’t finish' : !ok ? (r.stage === 'deps' ? 'A dependency didn’t build' : 'Didn’t compile') : `Done in ${ms(run.total ?? run.now())}`;
   $('panel-state').textContent = state;
   if (r?.run) panel.describe(run.now(), `The program exited with code ${r.run.exitCode}`, r.run.exitCode === 0 ? 'done' : 'bad');
   else if (run.error) panel.describe(run.now(), 'The run didn’t finish', 'bad');
-  $('timeline-summary').innerHTML = r ? summarize(run, run.recorded && `The ${recording.example}’s ${recording.label.replace(/^a /, '')}`) : 'The run didn’t finish.';
-  if (!run.recorded) $('announce').textContent = state;
-}
-const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-// ---- A recorded first build (scripts/record-run.mjs), replayed until the first Run ----
-let recording = null;
-let replaying = null;
-function replay() {
-  const run = new Run({ recorded: true });
-  follow(run);
-  const { events } = recording;
-  if (reduceMotion.matches) {
-    for (const e of events) run.add(e);
-    run.offset = performance.now() - run.last;
-    panel.showTally(run.tally);
-    finished(run);
-    current = run;
-    return;
-  }
-  // Faster than it happened: a first build takes tens of seconds.
-  const end = events.at(-1).t;
-  const speed = Math.max(1, end / 7000);
-  const start = performance.now();
-  // The clock and the bars follow the scaled clock while replaying.
-  run.now = () => (run.done ? run.last : Math.min((performance.now() - start) * speed, end));
-  let i = 0;
-  const step = () => {
-    if (current !== run) return;
-    const elapsed = (performance.now() - start) * speed;
-    while (i < events.length && events[i].t <= elapsed) {
-      const e = events[i++];
-      run.add(e);
-      showEvent(run, e);
-    }
-    run.last = Math.max(run.last, Math.min(elapsed, end));
-    if (i >= events.length) { run.done = true; finished(run); return; }
-    replaying = setTimeout(step, 30);
-  };
-  step();
+  $('timeline-summary').innerHTML = r ? summarize(run) : 'The run didn’t finish.';
+  $('announce').textContent = state;
 }
 
 // ---- Maximize: the playground fills the window ----
@@ -133,7 +95,6 @@ document.addEventListener('keydown', (e) => {
 async function go(check) {
   if (busy) return;
   busy = true;
-  clearTimeout(replaying);
   for (const b of [$('run'), $('check')]) b.disabled = true;
   const code = editor.getValue();
   editor.setProblems([]);
@@ -229,19 +190,6 @@ function render(r, check, total) {
   $('out').replaceChildren(...out);
 }
 
-// ---- Until the first Run: the recording replays, and the console shows what it printed ----
 $('out').replaceChildren(el('p', 'status', 'Press Run, or Ctrl/⌘ + Enter. The Example menu has more to try.'));
+$('timeline-summary').textContent = 'Press Run to see each Worker and crate on a timeline.';
 panel.showTally({ hit: 0, r2: 0, miss: 0 });
-fetch('recorded-run.json')
-  .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
-  .then((recorded) => {
-    if (current) return; // Someone pressed Run first.
-    const label = `a first ${recorded.optLevel === '2' ? 'release ' : ''}build`;
-    recording = { ...recorded, label, example: `${recorded.example.replace(/^Crates: /, '')} example` };
-    const nodes = [el('p', 'status', `Press Run, or Ctrl/⌘ + Enter. The panel is replaying ${label} of this example, with nothing cached; the Example menu has others.`)];
-    const printed = recorded.events.at(-1)?.result?.run?.output;
-    if (printed) nodes.push(output(printed));
-    $('out').replaceChildren(...nodes);
-    replay();
-  })
-  .catch(() => {}); // Without the recording, the panel waits for a Run.

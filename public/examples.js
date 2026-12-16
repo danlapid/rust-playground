@@ -1,5 +1,4 @@
-// The page's examples. scripts/warm-cache.mjs builds the dependencies of each one that has
-// them, and scripts/record-run.mjs records the first one's first build.
+// The page's examples. scripts/warm-cache.mjs builds the dependencies of each one that has them.
 export const EXAMPLES = [
   {
     name: 'Crates: serde + rand',

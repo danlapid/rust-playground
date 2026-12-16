@@ -5,9 +5,8 @@ export const STEP_LABELS = { resolve: 'Resolve versions', compile: 'Compile the 
 export const crateOf = (id) => { const at = id.lastIndexOf('@'); return { name: id.slice(0, at), version: id.slice(at + 1) }; };
 
 export class Run {
-  constructor({ check = false, recorded = false } = {}) {
+  constructor({ check = false } = {}) {
     this.check = check;
-    this.recorded = recorded;
     this.rows = new Map();
     this.order = [];
     this.tally = { hit: 0, r2: 0, miss: 0 };

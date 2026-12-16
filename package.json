@@ -19,7 +19,6 @@
     "dev": "wrangler dev -c wrangler.jsonc -c workers/compiler/wrangler.jsonc -c workers/linker/wrangler.jsonc",
     "deploy": "node scripts/deploy.mjs",
     "warm-cache": "node scripts/warm-cache.mjs",
-    "record-run": "node scripts/record-run.mjs",
     "test": "cargo test --workspace && vitest run",
     "typecheck": "tsc --noEmit",
     "types": "wrangler types --config=wrangler.jsonc --config=workers/compiler/wrangler.jsonc --config=workers/linker/wrangler.jsonc"
